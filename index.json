@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "title": {
+    "en": "dsh-db-plugin",
+    "zh": "DSH 数据库工作台"
+  },
+  "plugins": [
+    {
+      "name": "dsh-db-plugin",
+      "title": {
+        "en": "DSH DB Workbench",
+        "zh": "多数据库 SQL 工作台"
+      },
+      "description": {
+        "en": "Multi-database SQL workbench for DSH: object tree, completion, result grid, execution plans, read-only db_query.",
+        "zh": "DSH 多数据库 SQL 工作台：对象树、补全编辑器、结果网格、执行计划、只读 db_query。"
+      },
+      "author": "cloudmusing",
+      "homepage": "https://github.com/cloudmusing/dsh-db-plugin#readme",
+      "repository": {
+        "url": "https://github.com/cloudmusing/dsh-db-plugin"
+      },
+      "versions": [
+        {
+          "version": "0.3.9",
+          "publishTimestamp": 1796909232,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/cloudmusing/dsh-db-plugin",
+            "commit": "18781d02f20795d88de2b35442640b596cbfb843"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5"
+          }
+        }
+      ]
+    }
+  ]
+}
