@@ -1,0 +1,6 @@
+# dsh-db-plugin 组合包：装载宿主侧插件（Node，持有 SQL Server 连接 + HTTP API + 工具）。
+# 客户端半侧由 package.json 的 dsh.client 声明（lib/client.js）。
+- insert:
+    - id: db-workbench
+      name: dsh-db-plugin
+      disabled: false

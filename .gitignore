@@ -1,0 +1,10 @@
+node_modules/
+.pnpm-store/
+.pnpm-store-local/
+*.log
+
+# 调研/实测临时产物（精简源已归档 scripts/archive/）
+tmp/
+
+# 分发包（接收端按版本取 tgz，不入库）
+*.tgz

@@ -1,0 +1,30 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # 产物与 Tag 提交内容一致：lib/ 构建产物随仓库提交（发布前需在本地重建并提交）。
+      - name: Pack bundle
+        run: |
+          npm pack --ignore-scripts
+          cp dsh-db-plugin-*.tgz dsh-db-plugin.tgz
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "dsh-db-plugin $GITHUB_REF_NAME" \
+            --generate-notes \
+            dsh-db-plugin.tgz dsh-db-plugin-*.tgz

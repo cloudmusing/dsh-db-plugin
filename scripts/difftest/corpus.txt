@@ -1,0 +1,247 @@
+### id=basic-single valid=1
+SELECT a FROM t1
+
+### id=basic-schema-alias valid=1
+SELECT * FROM dbo.Orders o JOIN Customers c ON c.Id = o.CustId WHERE o.Status = @status
+
+### id=basic-bracket valid=1
+SELECT [col name] FROM [my table] WHERE [my table].x = 1
+
+### id=basic-bracket-schema valid=1
+SELECT * FROM [dbo].[Orders]
+
+### id=basic-three-part valid=1
+SELECT * FROM otherdb.dbo.Employee
+
+### id=basic-lowercase valid=1
+select * from t1 where x = 1 and y = 'abc'
+
+### id=basic-mixed-case valid=1
+Select a From t1 Order By a Desc
+
+### id=basic-star-expr valid=1
+SELECT a, b + 1, COUNT(*) FROM t1
+
+### id=basic-as-alias-col valid=1
+SELECT o.OrderId AS oid, o.CustId cid FROM dbo.Orders o
+
+### id=basic-distinct-top valid=1
+SELECT DISTINCT TOP (10) PERCENT a FROM t1 ORDER BY a
+
+### id=join-family valid=1
+SELECT * FROM t1 a INNER JOIN t2 b ON b.x = a.x LEFT JOIN t3 c ON c.x = a.x RIGHT OUTER JOIN t4 d ON d.x = a.x FULL JOIN t5 e ON e.x = a.x CROSS JOIN t6 f
+
+### id=join-multi-source valid=1
+SELECT * FROM t1 a, t2 b, dbo.t3 c
+
+### id=join-old-hint valid=1
+SELECT * FROM t1 a, t2 b WHERE a.x = b.x
+
+### id=hint-with valid=1
+SELECT * FROM t1 WITH (NOLOCK)
+
+### id=hint-with-multi valid=1
+SELECT * FROM dbo.t x WITH (NOLOCK, INDEX(ix1)) WHERE x.a = 1
+
+### id=hint-after-alias valid=1
+SELECT * FROM t1 x WITH (NOLOCK) JOIN t2 y ON y.a = x.a
+
+### id=apply-cross valid=1
+SELECT * FROM t1 CROSS APPLY dbo.fn(a) fa WHERE fa.r = 1
+
+### id=apply-outer valid=1
+SELECT * FROM t1 OUTER APPLY (SELECT x FROM t2) d
+
+### id=cte-basic valid=1
+WITH cte AS (SELECT a, b FROM t1) SELECT * FROM cte x JOIN t2 y ON y.id = x.id
+
+### id=cte-columns valid=1
+WITH cte (a, b) AS (SELECT x, y FROM t1) SELECT cte.a FROM cte
+
+### id=cte-multi valid=1
+WITH c1 AS (SELECT a FROM t1), c2 AS (SELECT b FROM c1) SELECT * FROM c2
+
+### id=cte-select-into valid=1
+WITH c AS (SELECT a FROM t1) INSERT INTO tgt SELECT a FROM c
+
+### id=derived-basic valid=1
+SELECT * FROM (SELECT a, b FROM t1) d WHERE d.a = 1
+
+### id=derived-cols valid=1
+SELECT * FROM (SELECT 1, 2) d(x, y)
+
+### id=derived-nested valid=1
+SELECT * FROM (SELECT * FROM (SELECT a FROM t1) x) y
+
+### id=derived-combined valid=1
+SELECT * FROM ((SELECT a FROM t1) x JOIN (SELECT b FROM t2) y ON x.a = y.b) z
+
+### id=values-table valid=1
+SELECT * FROM (VALUES (1, 2), (3, 4)) v(a, b)
+
+### id=union-basic valid=1
+SELECT x FROM dbo.A a UNION SELECT y FROM dbo.B b
+
+### id=union-all-multi valid=1
+SELECT a FROM t1 UNION ALL SELECT b FROM t2 UNION ALL SELECT c FROM t3
+
+### id=union-paren valid=1
+SELECT a FROM t1 UNION (SELECT b FROM t2)
+
+### id=except-intersect valid=1
+SELECT a FROM t1 EXCEPT SELECT b FROM t2 INTERSECT SELECT c FROM t3
+
+### id=subquery-in valid=1
+SELECT a FROM t1 WHERE b IN (SELECT x FROM t2 WHERE t2.y = t1.z)
+
+### id=subquery-exists valid=1
+SELECT a FROM t1 WHERE EXISTS (SELECT 1 FROM t2 i WHERE i.x = t1.x)
+
+### id=subquery-scalar valid=1
+SELECT a, (SELECT MAX(x) FROM t2) FROM t1
+
+### id=case-expr valid=1
+SELECT CASE WHEN x = 1 THEN 'a' WHEN x = 2 THEN 'b' ELSE 'c' END FROM t1
+
+### id=case-nested valid=1
+SELECT CASE WHEN x > 0 THEN CASE WHEN x > 10 THEN 'big' ELSE 'small' END ELSE 'neg' END FROM t
+
+### id=insert-select valid=1
+INSERT INTO tgt (a, b) SELECT a, b FROM src
+
+### id=insert-values valid=1
+INSERT INTO tgt (a, b) VALUES (1, 2), (3, 4)
+
+### id=insert-no-cols valid=1
+INSERT INTO tgt SELECT a, b FROM src
+
+### id=select-into valid=1
+SELECT a, b INTO t2 FROM t1
+
+### id=update-from valid=1
+UPDATE t SET a = b.x FROM dbo.T2 x WHERE x.id = t.id
+
+### id=update-multi-set valid=1
+UPDATE t SET a = 1, b = a + 1 WHERE x = 2
+
+### id=delete-basic valid=1
+DELETE FROM t1 WHERE x = 1
+
+### id=delete-no-from valid=1
+DELETE t1 WHERE x = 1
+
+### id=delete-alias valid=1
+DELETE a FROM t1 a JOIN t2 b ON b.x = a.x
+
+### id=exec-basic valid=1
+EXEC dbo.usp_Get @p = 1
+
+### id=exec-ret valid=1
+DECLARE @r int; EXEC @r = dbo.usp_Get @p = 1
+
+### id=exec-execute valid=1
+EXECUTE usp_Get 'x'
+
+### id=declare-stmt valid=1
+DECLARE @v int = 1, @w nvarchar(50)
+
+### id=set-stmt valid=1
+SET NOCOUNT ON
+
+### id=set-var-select valid=1
+DECLARE @x int; SET @x = (SELECT COUNT(*) FROM t)
+
+### id=batch-go valid=1
+SELECT 1
+GO
+SELECT 2
+
+### id=batch-semi valid=1
+SELECT a FROM t1; SELECT b FROM t2
+
+### id=multi-stmt-blank valid=1
+SELECT a FROM t1
+
+SELECT b FROM t2
+
+### id=pivot valid=1
+SELECT * FROM t PIVOT (SUM(x) FOR y IN (a, b)) p
+
+### id=table-variable valid=1
+SELECT * FROM @tv v WHERE v.x = 1
+
+### id=temp-table valid=1
+SELECT * FROM #tmp h JOIN ##global g ON g.x = h.x
+
+### id=string-escape valid=1
+SELECT 'it''s' AS x, N'nchar' FROM t WHERE y = 'a,b'
+
+### id=comment-immune valid=1
+SELECT a FROM t1 -- FROM t2
+/* SELECT FROM garbage */
+WHERE b = 1
+
+### id=cjk-identifier valid=1
+SELECT 名称 FROM dbo.订单表 WHERE 订单表.状态 = 1
+
+### id=function-scalar valid=1
+SELECT ISNULL(a, 0), LEN(b), dbo.fn(c) FROM t
+
+### id=group-having-order valid=1
+SELECT a, COUNT(*) FROM t GROUP BY a HAVING COUNT(*) > 1 ORDER BY a, COUNT(*) DESC
+
+### id=option-hint valid=1
+SELECT a FROM t WHERE x = 1 OPTION (RECOMPILE)
+
+### id=begin-end valid=1
+BEGIN
+SELECT 1
+END
+
+### id=merge-basic valid=1
+MERGE INTO tgt t USING src s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = s.a WHEN NOT MATCHED THEN INSERT (a) VALUES (s.a)
+
+### id=truncate valid=1
+TRUNCATE TABLE t1
+
+### id=long-real-world valid=1
+WITH recent AS (
+    SELECT o.Id, o.CustId, o.Amount, ROW_NUMBER() OVER (PARTITION BY o.CustId ORDER BY o.Id DESC) AS rn
+    FROM dbo.Orders o WITH (NOLOCK)
+    WHERE o.Status = N'OK' AND o.CreatedAt >= DATEADD(DAY, -30, GETDATE())
+)
+SELECT c.Name, r.Amount
+FROM recent r
+JOIN dbo.Customers c ON c.Id = r.CustId
+WHERE r.rn = 1
+ORDER BY r.Amount DESC
+
+### id=err-missing-select valid=0
+FROM t1 WHERE x = 1
+
+### id=err-unclosed-string valid=0
+SELECT a FROM t WHERE x = 'abc
+
+### id=err-unclosed-bracket valid=0
+SELECT [col FROM t
+
+### id=err-unclosed-paren valid=0
+SELECT a FROM t WHERE x IN (SELECT y
+
+### id=err-stray-comma valid=0
+SELECT a FROM t1, WHERE x = 1
+
+### id=err-broken-join valid=0
+SELECT * FROM t1 JOIN ON t2.x = 1
+
+### id=err-garbage valid=0
+SELEC a FRM t1 WHER x =
+
+### id=err-cte-broken valid=0
+WITH c AS (SELECT a FROM SELECT * FROM c
+
+### id=err-update-broken valid=0
+UPDATE SET a = 1
+
+### id=from-pos-tvf valid=1
+SELECT * FROM dbo.fn(1) f WHERE f.x = 1

@@ -1,0 +1,252 @@
+// 结构化骨架 T-SQL 语法（补全专用通道 A 的树源）。
+// 设计：内部设计文档 §3.1（v4）——只覆盖补全所需 DML 骨架，
+// 未识别语句走 OtherStmt 有界兜底；表达式一律 sink 化（SinkAtom 流），结构只建在
+// Statement / SelectStmt / FromClause / TableRef / CteDef / DerivedTable 等提取器消费点。
+// 大写规则名=命名节点（进树、导出 term ID）；小写=匿名内联。
+// 关键字大小写不敏感匹配走 @external specialize（keywords.js，canShift 门控）。
+
+@external tokens FnLR from "./fnlr.js" { FnLR }
+
+@external tokens BlockComment from "./comments.js" { BlockComment }
+@external tokens WithKW from "./withkw.js" { kwWith, kwWithOpt }
+
+@precedence { continue, boundary }
+
+@top Script { Statement* }
+
+@skip { space | LineComment | BlockComment | StrayEnd }
+
+@external specialize {Identifier} kwSpec from "./keywords.js" {
+  kwSelect, kwFrom, kwInsert, kwInto, kwUpdate, kwSet, kwDelete, kwUsing,
+  kwExec, kwExecute, kwGo, kwJoin, kwInner, kwLeft, kwRight, kwFull,
+  kwCross, kwOuter, kwOn, kwWhere, kwGroup, kwBy, kwOrder, kwHaving,
+  kwUnion, kwAll, kwExcept, kwIntersect, kwOption, kwAs, kwApply,
+  kwPivot, kwUnpivot, kwValues, kwCase, kwWhen, kwThen, kwElse, kwEnd,
+  kwDeclare, kwCreate, kwAlter, kwDrop, kwUse, kwIf, kwBegin, kwPrint,
+  kwWaitfor, kwWhile, kwTruncate, kwGrant, kwRevoke, kwDbcc,
+  kwCommit, kwRollback, kwThrow, kwMerge, kwReturn, kwBreak, kwContinue, kwGoto,
+  kwOpen, kwFetch, kwClose, kwDeallocate, kwExternal, kwXml, kwBrowse, kwJson,
+  kwStart, kwIncrement, kwMaxvalue, kwMinvalue, kwCycle, kwNocache, kwCache, kwSequence, kwRaiserror, kwOf,
+  kwAfter,
+  kwInsteadOf,
+  kwProcedure, kwProc, kwFunction, kwView, kwTrigger, kwReturns, kwFor,
+  kwOut, kwOutput, kwReadonly, kwVarying, kwTable, kwNext,
+  kwAnd, kwOr, kwNot, kwIn, kwLike, kwBetween, kwIs, kwNull, kwExists,
+  kwEscape, kwAny, kwSome, kwCollate, kwAt, kwTime, kwZone,
+  kwCurrent, kwValue, kwDistinct
+}
+
+Statement { SelectStmt | WithStmt | InsertStmt | UpdateStmt | DeleteStmt
+           | ExecStmt | MergeStmt | CreateProcStmt | CreateFuncStmt
+           | CreateViewStmt | CreateTriggerStmt | GoMark | OtherStmt | Semi
+           | EndStmt }
+// END TRY / END CATCH / 裸 END（begin 块收尾）——有限形态
+EndStmt { kwEnd Atom* }
+Semi { ";" }
+
+// RETURN/BREAK/CONTINUE/GOTO = 独立语句头（可无后随原子；不在 OtherHead——避免头/体归约二义）
+OtherStmt { OtherHead OtherStmtBody | FlowStmt (SinkAtom | parenGroup)* }
+OtherStmtBody { (SinkAtom | parenGroup | "," | kwFor | kwFrom | kwInto | kwBy | kwStart | kwIncrement | kwMaxvalue | kwMinvalue | kwCycle | kwNocache | kwCache | kwSequence | kwAlter | kwWithOpt)* !continue }
+FlowStmt { kwReturn | kwBreak | kwContinue | kwGoto }
+OtherHead { kwDeclare | kwCreate | kwAlter | kwDrop | kwSet | kwUse
+           | kwIf | kwElse | kwBegin | kwPrint | kwWaitfor
+           | kwWhile | kwTruncate | kwGrant | kwRevoke | kwDbcc | kwCommit
+           | kwRollback | kwThrow | kwOpen | kwFetch | kwClose | kwDeallocate | kwRaiserror }
+
+// DDL 壳：AS 体 = 语句序列（Statement+ 自然容错，treescope 消费同一套节点）。
+// CREATE 被 Proc/Func/View/Trigger 四壳分流；其余 CREATE 形态回 OtherStmt 兜底
+// （kwCreate 仍在 OtherHead——四壳均要求第二词为 kwProc/kwFunction/...，LALR 一词前瞻可分）。
+// 过程签名（参数/选项）= 杂原子 sink 流，止于 kwAs（参数细节补全不需要；作用域只要 AS 体）
+CreateProcStmt { kwCreate (kwProcedure | kwProc) DottedName ProcSig kwAs ProcBody }
+ProcSig { ProcSigItem* !continue }
+ProcSigItem { Atom | "," | parenGroup | kwOut | kwOutput | kwReadonly | kwVarying | kwFor | kwWith | kwAs | kwExec | kwExecute }
+ProcBody { Statement | ExternalBody }
+ExternalBody { kwExternal listBody !continue }
+
+// 函数签名（参数/返回类型）= sink 流，止于 kwAs / kwReturn（ProcSig 同思路）
+CreateFuncStmt { kwCreate kwFunction DottedName FuncSig kwAs? ProcBody | kwCreate kwFunction DottedName FuncSig kwReturn !continue "(" listBody ")" }
+FuncSig { FuncSigItem* !continue }
+FuncSigItem { Atom | "," | parenGroup | kwVarying | kwReadonly | kwTable | kwReturns | kwOut | kwOutput }
+
+CreateViewStmt { kwCreate kwView DottedName (Atom | kwWith)* kwAs ProcBody }
+
+CreateTriggerStmt { kwCreate kwTrigger DottedName kwOn TargetName TriggerEventClause? kwAs ProcBody }
+// (FOR|AFTER|INSTEAD OF) 事件清单（insert/delete/update 的逗号序列）
+TriggerEventClause { (kwFor | kwAfter | kwInsteadOf kwOf | kwInsteadOf) TriggerEvent ("," TriggerEvent)* }
+TriggerEvent { kwInsert | kwUpdate | kwDelete }
+
+SelectStmt { kwSelect SelectList SelectInto? Clause* ForXml? UnionTail* !continue }
+ForXml { kwFor (kwXml | kwBrowse | kwJson) (Atom | parenGroup | ",")* | kwFor kwUpdate kwOf? SinkAtom? !continue }
+SelectInto { kwInto TargetName }
+OutputInto { kwOutput (SinkAtom | parenGroup | "," | kwInto | ".")* !boundary }
+UnionTail { SetOp (SelectStmt | parenQuery) }
+parenQuery { "(" SelectStmt ")" }
+SetOp { (kwUnion | kwExcept | kwIntersect) kwAll? }
+
+SelectList { (parenGroup | SinkAtom | ",")* }
+
+Clause { FromClause | WhereClause | GroupClause | OrderClause | HavingClause | OptionClause }
+
+FromClause { kwFrom TableSource ("," TableSource)* }
+
+// WHERE/HAVING/ON 走严格谓词（lint 红线主战场）；CURRENT OF 光标形态单独分支
+WhereClause { kwWhere (PredExpr | kwCurrent kwOf DottedName) }
+GroupClause { kwGroup kwBy? listBody }
+OrderClause { kwOrder kwBy? listBody }
+HavingClause { kwHaving PredExpr }
+OptionClause { kwOption parenGroup }
+
+// ── 严格表达式层（谓词/标量两层，蓝本 microsoft/SqlScriptDOM TSql160.g
+//    booleanExpression*/expression* 规则族，MIT，子集移植）：
+//    比较运算在谓词层且单个 PredTail 只允许一次比较——`1>2>2` 不可表示（ScriptDom 同构）。
+//    有意偏离：PredPrimary 的尾可选（裸标量充当布尔）——CONTAINS()/CURRENT OF 类防误报逃生门。
+//    ParenExpr 内容统一按 PredExpr 解析（裸标量路径兼容标量括号）——一层括号规则服务两层，
+//    消解 ScriptDom 借语义谓词（IsNextRuleBooleanParenthesis）才解决的括号两层歧义。
+PredExpr { PredAnd (kwOr PredAnd)* }
+PredAnd { PredNot (kwAnd PredNot)* }
+PredNot { kwNot PredNot | PredPrimary }
+PredPrimary {
+  Scalar PredTail?
+  | kwExists parenGroup
+}
+PredTail {
+  CmpTok (Quant parenGroup | Scalar)
+  | kwIs kwNot? kwNull
+  | kwIs kwNot? kwDistinct kwFrom Scalar
+  | kwNot? kwIn InParen
+  | kwNot? kwLike Scalar (kwEscape Scalar)?
+  | kwNot? kwBetween Scalar kwAnd Scalar
+}
+Quant { kwAll | kwAny | kwSome }
+InParen { "(" (SelectStmt | ScalarList) ")" }
+ScalarList { Scalar ("," Scalar)* }
+CmpTok { Cmp1 | CmpOp2 }
+
+ParenExpr { "(" (SelectStmt | PredExpr) ")" }
+
+// 标量层：加减/位/串接/AT TIME ZONE > 乘除移位 > 一元 > 后缀(COLLATE) > 元
+// （层级对齐 expressionBinaryPri2/Pri1/Unary，token 已按运算符分类，见 @tokens）
+Scalar { scalarAdd }
+scalarAdd { scalarMul scalarAddTail* }
+scalarAddTail { (AddOp | ConcatOp | kwAt kwTime kwZone) scalarMul }
+scalarMul { scalarUnary scalarMulTail* }
+scalarMulTail { (MulOp | ShiftOp) scalarUnary }
+scalarUnary { (AddOp | Tilde) scalarUnary | scalarPost }
+scalarPost { scalarPrimary (kwCollate DottedName)* }
+scalarPrimary {
+  ParenExpr
+  | kwNull
+  | NextValue
+  | ColonColon DottedRef FnArgs?
+  | DottedRef FnArgs?
+  | Number | HexNum | String | DQString | UnicodeStr
+  | FnCall
+  | CaseExpr
+}
+// 严格区点链：尾点容错（`WHERE o.` / `SET a = b.` 是成员补全打字态，零 ⚠ 契约——
+// 尾点契约 内部设计文档 §3.2/§9）；NamePart? 空段同时容纳
+// `a . b`（空格合法）与 `db..x` 形态的静默吞咽
+DottedRef { NamePart ("." NamePart?)* }
+NextValue { kwNext kwValue kwFor DottedRef }
+FnArgs { "(" (kwDistinct | kwAll)? (FnArg ("," FnArg)* | MulOp)? ")" }
+// TypeName 只在 kwAs 后消费（CAST/CONVERT 形态）；裸 varchar(10) 形态经
+// Scalar→DottedName FnArgs 容错解析（误作调用，零 lint 影响）
+FnArg { Scalar (kwAs TypeName)? }
+TypeName { NamePart ("(" (Number | Identifier) ("," (Number | Identifier))? ")")? }
+
+listBody { (parenGroup | SinkAtom | ",")* }
+parenGroup { "(" (SelectStmt | listBody) ")" }
+
+TableSource { TableRef (JoinTail | ApplyTail | PivotTail)* }
+JoinTail { JoinHead TableRef OnClause? }
+JoinHead { (kwInner | (kwLeft | kwRight | kwFull) kwOuter? | kwCross | kwOuter)? kwJoin }
+OnClause { kwOn PredExpr }
+ApplyTail { ApplyHead TableRef }
+ApplyHead { (kwCross | kwOuter) kwApply }
+PivotTail { PivotHead parenGroup TableAlias? }
+PivotHead { kwPivot | kwUnpivot }
+
+TableRef { TvfRef | NamedTable | DerivedTable | ValuesTable | ParenTableSource | ColonColonFn }
+ColonColonFn { ColonColon DottedName "(" listBody ")" TableAlias? !boundary }
+
+NamedTable { DottedName TableAlias? Hint? !boundary | OpenDotted TableAlias? Hint? !boundary }
+TvfRef { DottedName "(" listBody ")" TableAlias? }
+DerivedTable { "(" SelectStmt ")" TableAlias? }
+ValuesTable { "(" kwValues parenGroup ("," parenGroup)* ")" TableAlias? }
+ParenTableSource { "(" TableSource ")" TableAlias? }
+
+Hint { !continue kwWith "(" listBody ")" }
+
+TableAlias { kwAs? AliasName AliasCols? !boundary }
+AliasName { Identifier | BracketName }
+AliasCols { "(" ColList ")" }
+ColList { ColName ("," ColName)* }
+ColName { NamePart ("." NamePart)* }
+
+TargetName { DottedName | OpenDotted }
+DottedName { NamePart ("." NamePart)* }
+OpenDotted { NamePart ".." NamePart ("." NamePart)* }
+NamePart { Identifier | BracketName }
+
+WithStmt { kwWith CteDef ("," CteDef)* Statement }
+CteDef { Identifier CteCols? kwAs "(" SelectStmt ")" }
+CteCols { "(" ColList ")" }
+
+InsertStmt { kwInsert kwInto? TargetName InsertCols? OutputInto? (SelectStmt | ValuesClause | ExecStmt) }
+InsertCols { "(" ColList ")" }
+ValuesClause { kwValues parenGroup ("," parenGroup)* }
+
+UpdateStmt { kwUpdate TargetName kwSet AssignList OutputInto? Clause* }
+DeleteStmt { kwDelete kwFrom? TargetName OutputInto? Clause* }
+MergeStmt { kwMerge kwInto? TargetName TableAlias? kwUsing TableRef kwOn PredExpr MergeWhen+ OutputInto? }
+MergeWhen { kwWhen (SinkAtom | parenGroup | ",")* kwThen MergeAct }
+MergeAct { kwUpdate kwSet AssignList | kwInsert InsertCols? (ValuesClause | SelectStmt) | kwDelete }
+// SET 赋值：目标 + 赋值/比较运算符 + 标量——漏运算符/漏逗号在此成 ⚠（lint 主战场之一）
+AssignList { AssignItem ("," AssignItem)* }
+AssignItem { DottedName (AssignOp2 | Cmp1) Scalar }
+// exec 名位排除 @/# 开头词（@s 是实参不是名字）——括号直调形态单独分支
+ExecStmt { (kwExec | kwExecute) (ExecRet | TargetName) (Atom | parenGroup | ",")*
+           | (kwExec | kwExecute) parenGroup (Atom | parenGroup | ",")* }
+ExecRet { Identifier !continue (Op | Cmp1) DottedName }
+GoMark { kwGo }
+
+CaseExpr { kwCase Scalar? CaseWhen+ CaseElse? kwEnd }
+CaseWhen { kwWhen PredExpr kwThen Scalar }
+CaseElse { kwElse Scalar }
+
+// Atom：sink 原子。运算符 token 已分类（@tokens），此处全列保持 sink 吞吐不变；
+// kwNull 入 Atom（SELECT NULL / SET @p = NULL 默认值）；UnicodeStr/HexNum/科学计数补字面量形态。
+Atom { Identifier | Number | HexNum | String | DQString | UnicodeStr | kwNull | CaseExpr
+       | Op | Cmp1 | CmpOp2 | AddOp | MulOp | ShiftOp | AssignOp2 | Tilde | ConcatOp }
+// SinkAtom 容错清单容纳全部表达式关键字（SELECT value / IF @x IS NULL / WHEN NOT MATCHED …
+// 经 sink 吞掉保持宽松；严格谓词结构只在 PredExpr 状态消费这些词——canShift 区分，互不干扰）
+SinkAtom { Atom | kwAs | BracketName | DotSink | FnCall | ColonColonFn
+           | kwAnd | kwOr | kwNot | kwIn | kwLike | kwBetween | kwIs | kwExists
+           | kwEscape | kwAny | kwSome | kwCollate | kwAt | kwTime | kwZone
+           | kwCurrent | kwValue | kwDistinct }
+DotSink { "." !continue }
+FnCall { FnLR "(" listBody ")" }
+
+@tokens {
+  @precedence { UnicodeStr, Identifier, LineComment, ColonColon, CmpOp2, AssignOp2, ShiftOp, ConcatOp, HexNum, Number, ".", Cmp1, AddOp, MulOp, Tilde, Op }
+  space { $[ \t\r\n]+ }
+  Op { ![A-Za-z0-9_ \t\r\n@#$\[\]'";(),一-龥] }
+  Number { @digit+ ("." @digit+)? ($[eE] $[+-]? @digit+)? | "." @digit+ ($[eE] $[+-]? @digit+)? }
+  HexNum { "0" $[xX] $[0-9a-fA-F]+ }
+  Identifier { (@asciiLetter | "_" | "@" | "#" | $[一-龥]) (@asciiLetter | @digit | "_" | "@" | "#" | "$" | $[一-龥])* }
+  BracketName { "[" ("]]" | ![\]])* "]" }
+  String { "'" ("''" | !['])* "'" }
+  UnicodeStr { ($[Nn]) "'" ("''" | !['])* "'" }
+  LineComment { "--" ![\n]* }
+  StrayEnd { "*/" }
+  ColonColon { "::" }
+  CmpOp2 { ">=" | "<=" | "<>" | "!=" | "!<" | "!>" }
+  AssignOp2 { "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" }
+  ShiftOp { "<<" | ">>" }
+  ConcatOp { "||" }
+  Cmp1 { "=" | "<" | ">" }
+  AddOp { "+" | "-" | "&" | "|" | "^" }
+  MulOp { "*" | "/" | "%" }
+  Tilde { "~" }
+  DQString { "\"" ("\"\"" | !["])* "\"" }
+}

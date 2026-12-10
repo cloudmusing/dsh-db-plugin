@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>spike</title></head>
+<body>
+<div id="out"></div>
+<script>
+// ── 最小 ModuleLoader 复刻（关键路径逐行取自平台 dsh-client-modules/lib/client.js）──
+// 只复刻本 spike 走到的路径：注册门面（含 chunk 字段校验）、script 注入到达、
+// require.async('./client.<name>.js') → importChunk、factory 物化。
+const CLIENT_CHUNK = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;
+const chunkId = (ownerId, fileName) => `${ownerId}/${fileName}`;
+function stripClientSuffix(id) { return id.endsWith('/client') ? id.slice(0, -7) : id; }
+
+// 模拟 __DSH_BOOT__ 里本包的图行（平台：宿主生成，含内容 rev 与 combo URL）
+const bootGraphRow = { id: 'dsh-db-plugin', rev: 'abc123def456',
+  url: '/plugins/??dsh-db-plugin/client.js&rev=abc123def456' };
+
+const factories = new Map(), loadCache = new Map(), pendingArrival = new Map(), materializing = new Set();
+
+window.__ModuleLoader__ = { load(registration) {
+  const ownerId = stripClientSuffix(registration.id);
+  if (registration.chunk !== undefined && !CLIENT_CHUNK.test(registration.chunk))
+    throw new Error(`client-modules: invalid package-local chunk ${JSON.stringify(registration.chunk)}`);
+  const id = registration.chunk === undefined ? ownerId : chunkId(ownerId, registration.chunk);
+  if (factories.has(id))
+    throw new Error(`client-modules: duplicate factory registration for "${id}"`);
+  factories.set(id, { factory: registration.factory, rev: factories.get(ownerId)?.rev ?? bootGraphRow.rev });
+}};
+
+function atRevision(url, rev) {
+  if (!/[?&]rev=[^&#]*/.test(url)) throw new Error(`bundle URL ${url} has no revision`);
+  return url.replace(/([?&]rev=)[^&#]*/, `$1${encodeURIComponent(rev)}`);
+}
+function chunkUrl(row, fileName, rev) {           // 平台原逻辑：从 combo URL 推导 chunk URL
+  const url = atRevision(row.url, rev);
+  const resourceStart = url.indexOf(`/??`);
+  const revisionStart = url.indexOf(`&rev=`, resourceStart + 3);
+  if ((resourceStart < 0 || revisionStart < 0 ? undefined : url.slice(resourceStart + 3, revisionStart)) !== `${row.id}/client.js`)
+    throw new Error(`cannot resolve chunk ${JSON.stringify(fileName)} from bundle URL ${url}`);
+  return `${url.slice(0, resourceStart)}/${row.id}/${fileName}?${url.slice(revisionStart + 1)}`;
+}
+const defaultLoadBundle = url => new Promise((resolve, reject) => {   // 平台到达机制：script 标签
+  const el = document.createElement(`script`);
+  el.async = true; el.src = url;
+  el.addEventListener(`load`, () => { el.remove(); resolve(); }, { once: true });
+  el.addEventListener(`error`, () => { el.remove(); reject(new Error(`bundle script ${url} failed to load`)); }, { once: true });
+  document.head.append(el);
+});
+function loadShared(url) {
+  let transport = pendingArrival.get(url);
+  if (transport === undefined) {
+    transport = defaultLoadBundle(url).finally(() => pendingArrival.delete(url));
+    pendingArrival.set(url, transport);
+  }
+  return transport;
+}
+function makeRequire(ownerId) {
+  const require = spec => { throw new Error(`spike: sync require(${spec}) not expected`); };
+  require.async = async spec => {                      // 平台：相对名 = 包内 chunk
+    if (!spec.startsWith(`./`)) throw new Error(`spike: only relative chunk requests`);
+    const fileName = spec.slice(2);
+    if (!CLIENT_CHUNK.test(fileName)) throw new Error(`invalid relative chunk request ${JSON.stringify(spec)}`);
+    return await importChunk(ownerId, fileName);
+  };
+  return require;
+}
+async function importChunk(ownerId, fileName) {
+  const id = chunkId(ownerId, fileName);
+  const existing = loadCache.get(id);
+  if (existing !== undefined) return existing.exports;
+  if (!factories.has(id)) {
+    const url = chunkUrl(bootGraphRow, fileName, factories.get(ownerId)?.rev ?? bootGraphRow.rev);
+    await loadShared(url);
+    if (!factories.has(id))
+      throw new Error(`bundle ${url} loaded without registering "${id}" via __ModuleLoader__.load`);
+  }
+  return materialize(id).exports;
+}
+function materialize(id) {
+  const existing = loadCache.get(id);
+  if (existing !== undefined) return existing;
+  const registered = factories.get(id);
+  if (registered === undefined) throw new Error(`no registered factory for "${id}"`);
+  if (materializing.has(id)) throw new Error(`require cycle through "${id}"`);
+  materializing.add(id);
+  try {
+    const record = { id, exports: registered.factory(makeRequire(id)) };
+    loadCache.set(id, record);
+    return record;
+  } finally { materializing.delete(id); }
+}
+
+// ── 测试链路：boot 到达主 bundle → 物化 → apply() 内部懒加载引擎 chunk → 校验 ──
+(async () => {
+  const out = document.getElementById('out');
+  const log = m => { const d = document.createElement('div'); d.textContent = m; out.appendChild(d); };
+  try {
+    await loadShared(bootGraphRow.url);                       // 1) 主 bundle script 到达并注册
+    log('main registered ids: ' + [...factories.keys()].join(', '));
+    const main = materialize('dsh-db-plugin').exports;        // 2) 平台首 import 时物化
+    log('main exports: ' + Object.keys(main).join(', '));
+    await main.apply();                                       // 3) 主模块内部 require.async(chunk)
+    const r = main.report();
+    log('engine chunk result: ' + (r.engine
+      ? `${r.engine.engineName} parse→${JSON.stringify(r.engine.parse('select 1'))}`
+      : `FAILED: ${r.error}`));
+    log('registered after chunk: ' + [...factories.keys()].join(', '));
+    document.title = r.engine ? 'SPIKE-OK' : 'SPIKE-FAIL';
+  } catch (e) {
+    log('ERROR: ' + (e && e.stack || e));
+    document.title = 'SPIKE-ERROR';
+  }
+})();
+</script>
+</body>
+</html>

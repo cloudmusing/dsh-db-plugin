@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Database workbench",
+    "description": "Multi-database SQL workbench: connect in the Database tab of the right sidebar (or the Database panel) to SQL Server / Azure SQL / MySQL / MariaDB / TiDB / OceanBase / PostgreSQL / KingbaseES / SQLite / ClickHouse / Oracle / Trino; browse an object tree, write SQL with dialect-aware completion, run statements into a result grid, and view estimated/actual execution plans (XML plan graphs for SQL Server, docs-based graphs for MySQL/PostgreSQL, EXPLAIN text trees elsewhere). Adds model tools: db_get_state, db_editor_read, db_editor_write, db_new_tab, db_query (read-only), db_schema, db_metadata, db_metadata_read, db_analyze (checks without executing), db_execute (runs only after your approval), db_result_read and db_plan (its actual mode executes the statement). The model can read data from the connected database, and approved statements may change it. Connection credentials are stored in an encrypted local vault; oversized results spill to ~/.dsh-db-plugin on this machine."
+  }
+}

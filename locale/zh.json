@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "数据库工作台",
+    "description": "多数据库 SQL 工作台：在右侧栏「数据库」页签（或左侧栏「数据库」面板）连接 SQL Server / Azure SQL / MySQL / MariaDB / TiDB / OceanBase / PostgreSQL / KingbaseES / SQLite / ClickHouse / Oracle / Trino，浏览对象树、在方言感知补全下编写 SQL、执行语句得到结果网格，并查看预估/实际执行计划（SQL Server 走 XML 计划图，MySQL/PG 走 docs 图，其余为 EXPLAIN 文本树）。附带模型工具：db_get_state、db_editor_read、db_editor_write、db_new_tab、db_query（只读）、db_schema、db_metadata、db_metadata_read、db_analyze（仅检查不执行）、db_execute（经你批准后执行）、db_result_read 与 db_plan（实际模式会执行语句）。模型可读取你连接的数据库数据，经批准的语句可能修改数据；连接凭据以加密保险库存于本机，超大结果落盘 ~/.dsh-db-plugin。"
+  }
+}
