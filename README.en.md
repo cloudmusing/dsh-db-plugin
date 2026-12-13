@@ -13,7 +13,7 @@ English | [中文](https://github.com/cloudmusing/dsh-db-plugin/blob/main/README
 12 engine entries: SQL Server / Azure SQL / MySQL / MariaDB / TiDB / OceanBase ·
 PostgreSQL / KingbaseES · SQLite · ClickHouse · Oracle · Trino
 
-[Install](#install-into-dsh) · [AI collaboration](#ai-and-workbench-collaboration) · [What it does](#what-it-does) · [Features](#features-v03) · [Security](#security-model) · [Contributing](#contributing)
+[Install](#install-into-dsh) · [Screenshots](#screenshots) · [AI collaboration](#ai-and-workbench-collaboration) · [What it does](#what-it-does) · [Features](#features-v03) · [Security](#security-model) · [Contributing](#contributing)
 
 </div>
 
@@ -38,6 +38,52 @@ slow SQL. **AI is not a side channel with its own database connection** — it u
 connections, the same tabs and the same results as you; the difference is only the input method: you
 click, it calls tools. **But by default it can touch nothing** — you grant access per connection,
 every write needs approval, and every operation is audited.
+
+## Screenshots
+
+> Captured against a built-in SQLite demo database (orders / products / customers); no real customer data.
+
+### New connection
+
+![New connection](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/connect.png)
+
+Fields switch with the database type: SQLite just needs a file, server engines need a host and
+credentials; the AI access level can be chosen right here (denied by default).
+
+### Object tree
+
+![Object tree](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/object-tree.png)
+
+Connection → database → tables / views / stored procedures → columns, with PK and identity badges;
+right-click for "Top 1000 rows" or generated CREATE / DROP.
+
+### Catalog-aware completion
+
+![Catalog-aware completion](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/completion.png)
+
+Typing `SELECT * FROM ord` suggests the real table `orders` (labelled "main · table") alongside
+keywords — candidates come from the live catalog, not a static word list.
+
+### Result grid
+
+![Result grid](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/results.png)
+
+Results appear under "Results / Messages" tabs, with selection, copy and a bottom quick filter;
+export CSV / Excel from the top right. The sample query returns 20 rows.
+
+### Execution plan
+
+![Execution plan](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/plan.png)
+
+"Execution Plan" works without running the query: SQLite shows a SCAN / SEARCH text tree; SQL Server
+shows an interactive plan graph (cost heat, row-count deviation, missing-index hints).
+
+### AI access grants
+
+![AI access grants](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/ai-access.png)
+
+AI tools are granted per connection profile and denied by default; switch read-only / read-write
+here, and writes still require per-call approval.
 
 ## AI and workbench collaboration
 

@@ -13,7 +13,7 @@
 12 个数据库入口：SQL Server / Azure SQL / MySQL / MariaDB / TiDB / OceanBase ·
 PostgreSQL / KingbaseES · SQLite · ClickHouse · Oracle · Trino
 
-[安装](#安装到-dsh) · [AI 协作](#ai-与工作台如何协作) · [它能做什么](#它能做什么) · [功能](#功能v03) · [安全](#安全模型) · [参与贡献](#参与贡献)
+[安装](#安装到-dsh) · [界面预览](#界面预览) · [AI 协作](#ai-与工作台如何协作) · [它能做什么](#它能做什么) · [功能](#功能v03) · [安全](#安全模型) · [参与贡献](#参与贡献)
 
 </div>
 
@@ -33,6 +33,46 @@ PostgreSQL / KingbaseES · SQLite · ClickHouse · Oracle · Trino
 **AI 不是另接一个数据库的旁路工具**——它和你在面板里用的是同一个连接、同一批页签、同一份结果，
 区别只是操作方式：你点鼠标，它调工具。
 **但默认它什么都碰不到**——必须由你按连接授权；写操作逐次审批；所有操作留审计记录。
+
+## 界面预览
+
+> 以下截图使用内置 SQLite 演示库（orders / products / customers）拍摄，不含任何真实客户数据。
+
+### 新建连接
+
+![新建连接](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/connect.png)
+
+按数据库类型切换表单：SQLite 只需选文件，服务器类引擎填地址与账号；底部可直接选择 AI 访问级别（默认未授权）。
+
+### 对象树
+
+![对象树](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/object-tree.png)
+
+连接 → 数据库 → 表 / 视图 / 存储过程 → 列逐层展开，主键与自增有徽标；右键可「前 1000 行」或生成 CREATE / DROP。
+
+### 目录感知补全
+
+![目录感知补全](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/completion.png)
+
+输入 `SELECT * FROM ord` 时直接提示表名 `orders`（标注「main · 表」来源），关键字候选同时出现——候选来自真实目录，不是静态词表。
+
+### 结果网格
+
+![结果网格](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/results.png)
+
+执行后按页签展示「结果 / 消息」，支持选区、复制、底部快速筛选，右上角可导出 CSV / Excel；示例查询返回 20 行。
+
+### 执行计划
+
+![执行计划](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/plan.png)
+
+点「执行计划」不执行也能看：SQLite 给出 SCAN / SEARCH 文本树；SQL Server 则是可交互计划图（成本热区、行数偏差、缺失索引建议）。
+
+### AI 访问授权
+
+![AI 访问授权](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/ai-access.png)
+
+AI 工具按连接档案授权，默认「未授权」；在这里切换只读 / 读写，写操作仍需逐次人工审批。
 
 ## AI 与工作台如何协作
 
