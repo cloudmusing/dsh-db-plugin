@@ -64,9 +64,13 @@ PostgreSQL / KingbaseES · SQLite · ClickHouse · Oracle · Trino
 
 ### 执行计划
 
-![执行计划](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/plan.png)
+![SQL Server 预估执行计划](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/sqlserver-plan.png)
 
-点「执行计划」不执行也能看：SQLite 给出 SCAN / SEARCH 文本树；SQL Server 则是可交互计划图（成本热区、行数偏差、缺失索引建议）。
+SQL Server 的计划以可交互图展示：数据流从右向左，节点标注相对成本，可导出 `.sqlplan`、切换树视图；实际计划还会标出实际 vs 估计行数与缺失索引建议。（示例为 `sys.objects` 系统目录查询，不涉及业务数据。）
+
+![SQLite 执行计划](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/plan.png)
+
+其他引擎走 EXPLAIN 通道：SQLite / ClickHouse / Trino / Oracle 为文本树，MySQL / PostgreSQL 为可交互计划图。
 
 ### AI 访问授权
 

@@ -73,10 +73,17 @@ export CSV / Excel from the top right. The sample query returns 20 rows.
 
 ### Execution plan
 
-![Execution plan](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/plan.png)
+![SQL Server estimated plan](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/sqlserver-plan.png)
 
-"Execution Plan" works without running the query: SQLite shows a SCAN / SEARCH text tree; SQL Server
-shows an interactive plan graph (cost heat, row-count deviation, missing-index hints).
+SQL Server plans are interactive graphs: data flows right to left, nodes are labelled with relative
+cost, and you can export the `.sqlplan` or switch to a tree view; actual plans also show actual vs
+estimated rows and missing-index hints. (The example is a `sys.objects` catalog query — no business
+data.)
+
+![SQLite execution plan](https://raw.githubusercontent.com/cloudmusing/dsh-db-plugin/main/assets/screenshots/plan.png)
+
+Other engines use the EXPLAIN channel: SQLite / ClickHouse / Trino / Oracle show text trees, while
+MySQL / PostgreSQL show interactive plan graphs.
 
 ### AI access grants
 
