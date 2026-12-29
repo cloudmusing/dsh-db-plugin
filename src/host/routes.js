@@ -8,6 +8,7 @@ import { estimatedPlan, actualPlan } from './plan.js'
 import { runPlan, analyzeSql } from './plandispatch.js'
 import { checkReadOnly } from './gate.js'
 import { engineDef, familyOf, isSupportedEngine, normalizeEngine, planKindOf } from '../shared/engines.js'
+import { hasGoBatches } from '../shared/gobatch.js'
 import { cancelEntry } from './connections.js'
 import { streamToRun } from './streamquery.js'
 import { getPage, csvToFile, xlsxToFile, disposeTab } from './spill.js'
@@ -393,6 +394,11 @@ export function registerRoutes(ctx, manager, editorStates, tabMeta, access = def
       } finally {
         entry.busy = false
       }
+    }
+    // 计划通道一次只抓一个批的计划（SHOWPLAN_XML 要求 SET 独占一批）——含 GO 的多批脚本
+    // 在这里明确拒绝，别把它丢给服务器换来一句 Msg 102。
+    if (hasGoBatches(sql)) {
+      throw new Error('执行计划暂不支持含 GO 的多批脚本：请只选中单个批（或去掉 GO）后再取计划。')
     }
     const rr = mode === 'actual'
       ? await actualPlan(entry, sql, timeoutMs)

@@ -536,6 +536,30 @@ console.log('■ 端到端·期望过滤')
     const ws = script2.length - 2
     eq(aliasMap(script2.slice(statementStartBefore(script2, ws), ws)).length, 0, 'B 通道组合：截断后空作用域（独立于树成立）')
   }
+  console.log('■ 端到端·CASE 打字态（用户实录：`AND CASE WH` 不出 WHEN）')
+  {
+    // 未闭合 CASE 的 CaseExpr 被 ⚠ 顶替 → 树门曾漏到外围 WHERE 门，WHEN 被滤掉
+    const userCase = 'SELECT *\nFROM Goods a WITH(NOLOCK)\nWHERE a.fGoodsID = 123\n  AND CASE WH'
+    const l = await labels(userCase)
+    eq(l, ['WHEN'], 'CASE WH → 只出 WHEN（CASE 起始门）')
+  }
+  {
+    const l = await labels('SELECT * FROM Goods a WHERE a.fGoodsID = 123 AND CASE WHEN ')
+    eq(l, null, 'CASE WHEN 后空词根：不弹（与全局空词根口径一致）')
+  }
+  {
+    const l = await labels('SELECT * FROM Goods a WHERE a.fGoodsID = 123 AND CASE WHEN a.fGoodsID = 1 TH')
+    ok(l[0] === 'THEN', 'CASE WHEN … TH → THEN 置顶')
+    ok(!has(l, 'SELECT') && !has(l, 'WHERE'), 'CASE 分支位：不收尾词/语句词')
+  }
+  {
+    const l = await labels('SELECT * FROM Goods a WHERE a.fGoodsID = 123 AND CASE WHEN a.fGoodsID = 1 THEN f')
+    ok(has(l, 'fGoodsID') && has(l, 'fRemark'), 'CASE THEN 后：作用域列照出')
+  }
+  {
+    const l = await labels('SELECT * FROM Goods a WHERE a.fGoodsID = 123 AND CASE WHEN a.fGoodsID = 1 THEN 1 ELSE 2 EN')
+    ok(has(l, 'END') && has(l, 'WHEN'), 'CASE 分支收口 EN：END/WHEN 可见')
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

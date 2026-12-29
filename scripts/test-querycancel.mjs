@@ -65,6 +65,11 @@ function fakeEntry({ pending = false } = {}) {
         if (canceled) return Promise.reject(cancelErr())
         return new Promise((_, reject) => { rejectQuery = reject })
       },
+      // mssql 执行走 execSqlBatch（GO 分批后同口径）
+      batch() {
+        if (canceled) return Promise.reject(cancelErr())
+        return new Promise((_, reject) => { rejectQuery = reject })
+      },
     }),
   }
   return e
@@ -97,6 +102,7 @@ function fakeEntry({ pending = false } = {}) {
     stream: false, arrayRowMode: false, on() {},
     cancel() {},
     query: async () => {},
+    batch: async () => {},
   })
   const r = await streamToRun(e, 't_cancel_test_3', 'select 1', 5_000)
   assert.deepEqual(r.sets, [])
@@ -104,3 +110,4 @@ function fakeEntry({ pending = false } = {}) {
 }
 
 console.log('test-querycancel: ok')
+

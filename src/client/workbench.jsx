@@ -49,6 +49,9 @@ let tabSeq = 2   // 原版页签名从「查询 2」起步的观感；首个页�
 // 内容没了（重开面板后结果不恢复、切库清空）即收回，不留「尚无结果」占位（实际显示见 resultsShown）
 const newTab = () => ({ id: `t${tabSeq++}`, title: `查询 ${tabSeq - 1}`, filePath: null, dirty: false, text: '', profileId: null, database: null, connected: false, databases: [], resultVisible: false, resultMax: false, resultManual: false })
 
+// 结果槽全默认形态：写口回写后若仍是它则不落键（见 setSlotPart）——槽表不随页签历史虚胖
+const EMPTY_SLOT = { result: null, planResult: null, error: null, setIdx: 0, filter: '' }
+
 // 档案 uid / 目标指纹口径见 profile-identity.js（与宿主 access.targetHashOf 同口径）。
 
 const LS_KEY = 'dsh-db-plugin.tabs.v2'
@@ -373,7 +376,8 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  // 切换/新建页签后把目标页签滚进可视区（新页签可能在条外）；末个页签连同紧跟其后的 + 一起露出
+  // 切换/新建页签后把目标页签滚进可视区（新页签可能在条外）；末个页签直接滚到底，
+  // 它的「＋」跟在后面一起露出（滚动区外还有「全部页签」▾）
   const revealTab = (id) => {
     const cont = tabScrollRef.current
     const el = tabElsRef.current.get(id)
@@ -580,9 +584,39 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
   const [vaultReady, setVaultReady] = useState(true)              // 探测完成前按可用处理，避免闪现旧宿主提示
   const profilesRef = useRef(profiles)
   profilesRef.current = profiles
-  const [result, setResult] = useState(null)
-  const [planResult, setPlanResult] = useState(null)
-  const [error, setError] = useState(null)
+  // ── 结果内容按页签分槽（内存态）──
+  // result/planResult/error/结果集页签/网格筛选都归各页签所有：切页签各回各的结果（SSMS 口径，
+  // 与 resultVisible 系开关位「切页签各回各的状态」的裁定同源）。此前三者是工作台级单槽——
+  // A 页签执行后唯一一份内容挂在工作台上，切到开关位还开着的 B 页签会把 A 的结果当 B 的显示
+  // （结果区不跟着页签切换）。大结果本就落盘宿主侧（runId 分页拉回），内存只留分页窗口，
+  // 多页签共存可承受；页签关闭随槽清空（closeTab），重开面板后槽为空、按既有规则收回。
+  const [resSlots, setResSlots] = useState({})   // tabId → {result, planResult, error, setIdx, filter}
+  const slot = resSlots[activeId] ?? EMPTY_SLOT
+  const result = slot.result
+  const planResult = slot.planResult
+  const error = slot.error
+  const curSetIdx = slot.setIdx
+  const gridFilter = slot.filter
+  // 页签作用域写口（沿用旧名，调用点零改动）：闭包绑定当次渲染的活动页签——doExecute/doPlan/doParse
+  // 从发起那刻就持有同一页签的写口，执行中切页签后结果仍落回发起页签（runTabRef 同思路）；
+  // 回显轮询/导出/保存等落在动作时刻的活动页签。
+  const setSlotPart = (id, key, value) => setResSlots((prev) => {
+    const cur = prev[id] ?? EMPTY_SLOT
+    const v = typeof value === 'function' ? value(cur[key]) : value
+    if (cur[key] === v) return prev   // 同值沿用旧对象（React 以引用判等）：ResultsPane 每次渲染都回传集序，不兜底会渲染循环
+    const next = { ...cur, [key]: v }
+    if (next.result == null && next.planResult == null && next.error == null && next.setIdx === 0 && next.filter === '') {
+      const rest = { ...prev }
+      delete rest[id]   // 全默认不落键
+      return rest
+    }
+    return { ...prev, [id]: next }
+  })
+  const setResult = (v) => setSlotPart(activeId, 'result', v)
+  const setPlanResult = (v) => setSlotPart(activeId, 'planResult', v)
+  const setError = (v) => setSlotPart(activeId, 'error', v)
+  const setCurSetIdx = (v) => setSlotPart(activeId, 'setIdx', v)
+  const setGridFilter = (v) => setSlotPart(activeId, 'filter', v)
   const [running, setRunning] = useState(false)
   const [stopping, setStopping] = useState(false)   // 已点停止、等待请求收尾（按钮禁用防重复）
   const stopRef = useRef(false)      // 本次执行是否点了停止——catch 里据此区分「已取消」与真错误
@@ -590,8 +624,6 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
   const [selection, setSelection] = useState(null)
   const [quoteNotice, setQuoteNotice] = useState('')
   const quoteTimerRef = useRef(0)
-  const [gridFilter, setGridFilter] = useState('')
-  const [curSetIdx, setCurSetIdx] = useState(0)
   const gridApiRef = useRef(null)          // 网格列筛选/排序的命令口（状态条 clear-all/chips 用）
   const [gridStats, setGridStats] = useState(null)
   const [history, setHistory] = useState([])
@@ -657,11 +689,14 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
   }, [])
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0]
-  // 结果区实际显示 = 页签开关位 ∧（有内容 ∨ 手动点开）。开关位随页签落盘、结果只是内存态：重开面板后
+  // 执行归发起页签：执行中切页签，别的页签不亮执行态、也不借「执行中」抢开结果区
+  const runningHere = running && runTabRef.current === activeId
+  // 结果区实际显示 = 页签开关位 ∧（本页签有内容 ∨ 手动点开）。开关位随页签落盘、结果只是内存态：重开面板后
   // 开关位还在而结果已空，切库也会清空结果——这两种情形结果区只剩「（尚无结果——执行查询后显示）」占位，
-  // 没必要占着编辑器空间，收回（手动点开的不收；之后再执行照旧自动重开）
+  // 没必要占着编辑器空间，收回（手动点开的不收；之后再执行照旧自动重开）。
+  // 内容按页签分槽后判空看的是本页签的槽：别页签执行出的内容不会再替本页签撑开结果区。
   const resultsShown = !!activeTab?.resultVisible
-    && (!!activeTab?.resultManual || !resultsPaneEmpty(result, planResult, error, running))
+    && (!!activeTab?.resultManual || !resultsPaneEmpty(result, planResult, error, runningHere))
   const curSet = result?.sets?.[curSetIdx] ?? null
   const curRows = curSet?.rows.length ?? 0
   const curTotalRows = curSet?.totalRows ?? curRows
@@ -1188,6 +1223,7 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
     // 关闭页签：断开连接并清理宿主侧结果（落盘/注册表/快照）——closing 标记区别于单纯断开
     api.disconnect(id, { closing: true }).catch(() => {})
     dropTabConn(id)
+    setResSlots((prev) => { const rest = { ...prev }; delete rest[id]; return rest })   // 结果内容随页签清空
   }
 
   // 补全目录：跟随活动页签的连接/库（切页签、切档案、切库都刷新）。
@@ -1680,6 +1716,8 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
               </button>
             )
           })}
+          {/* 新建查询：跟在最后一个页签头后面就地排布；页签铺满一屏时靠 sticky right:0
+              钉在滚动区右缘——视觉上固定在「全部页签」▾ 左侧，且不随页签滚走 */}
           <button className="dbw-addtab" title="新建查询" onClick={() => { const t = newTab(); setTabs((p) => [...p, t]); setActiveId(t.id) }}><IconPlus /></button>
         </div>
         {tabStripOverflow ? (
@@ -1852,7 +1890,7 @@ export function WorkbenchPage({ quoteFiles, pickDirectory, openSelf, layoutMenu 
       <div className="dbw-hsplit" onPointerDown={startHDrag} title="拖动调整结果区高度" />
       <div className="dbw-results-host" data-hidden={!resultsShown ? '1' : '0'}
         style={{ flexGrow: resultShare * 100 }}>
-        <ResultsPane result={result} planResult={planResult} error={error} running={running}
+        <ResultsPane result={result} planResult={planResult} error={error} running={runningHere}
           filter={gridFilter} onFilter={setGridFilter} onSetChange={setCurSetIdx}
           tabId={activeId}
           gridApi={gridApiRef} onGridState={setGridStats}

@@ -50,6 +50,11 @@ function fakeEntry(columns, rows) {
         for (const fn of handlers.recordset ?? []) fn(columns)
         for (const fn of handlers.row ?? []) for (const r of rows) fn(r)
       },
+      // mssql 执行走 execSqlBatch（GO 分批后同口径）
+      async batch() {
+        for (const fn of handlers.recordset ?? []) fn(columns)
+        for (const fn of handlers.row ?? []) for (const r of rows) fn(r)
+      },
     }),
   }
 }
@@ -75,3 +80,4 @@ assert.equal(r2.sets[0].rows[0].join('|'), expect)
 disposeAll()
 
 console.log('test-dateformat: ok')
+

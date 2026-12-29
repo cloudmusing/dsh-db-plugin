@@ -1,6 +1,6 @@
 {
   "name": "dsh-db-plugin",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "description": "DSH 多数据库 SQL 工作台（SQL Server / MySQL / PostgreSQL / SQLite / Oracle / ClickHouse / Trino 等 12 入口）：对象树 + 编辑器 + 补全 + 结果网格 + 执行计划 + db_query 只读工具",
   "license": "MIT",
   "repository": {

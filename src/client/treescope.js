@@ -310,12 +310,16 @@ function isPlausibleQualifier(q) {
 export function gateFromTree({ tree, text, caret }) {
   const node = tree.resolveInner(caret, -1)
   if (!node) return null
-  // CASE 区
-  if (ancestorOf(node, T.CaseWhen) || ancestorOf(node, T.CaseElse)) return GATE_CASE_EXPR
-  const ce = ancestorOf(node, T.CaseExpr)
+  // CASE 区（含打字态/错误恢复态）：CaseExpr 尚缺 CaseWhen/kwEnd 时整块被 ⚠ 顶替，
+  // resolveInner 常把光标节点本身还给 CaseExpr/CaseWhen——用 within（含自身）定位，
+  // 否则漏到外围 WHERE/SELECT 门，把 WHEN 滤掉（用户实录：`AND CASE WH` 零候选）。
+  // 「无 CaseWhen 分支」= 还在等 WHEN（简单 CASE 的判别式与 WHEN 同位，B 通道
+  // GATE_CASE_START 同口径），不能按外围子句门处理。
+  const ce = within(node, T.CaseExpr)
   if (ce) {
     const kw = childOf(ce, T.kwCase)
-    if (kw && caret <= kw.to) return GATE_CASE_START
+    if (!childOf(ce, T.CaseWhen) || (kw && caret <= kw.to)) return GATE_CASE_START
+    return GATE_CASE_EXPR
   }
   for (let p = node; p; p = p.parent) {
     switch (p.type.id) {

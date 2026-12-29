@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, hoverTooltip } from '@codemirror/view'
 import { EditorState, Compartment } from '@codemirror/state'
-import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, selectAll } from '@codemirror/commands'
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, currentCompletions, setSelectedCompletion, selectedCompletionIndex, acceptCompletion } from '@codemirror/autocomplete'
 import { bracketMatching, indentOnInput, foldGutter, foldKeymap, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search'
@@ -419,6 +419,14 @@ export function SqlEditor({ doc, engine = 'mssql', onChange, onSave, onSelection
     v.focus()
   }
 
+  /** 右键全选（SSMS 口径）：整篇选中，焦点回编辑器，便于接着 Ctrl+C 或整篇执行。 */
+  const doSelectAll = () => {
+    const v = viewRef.current
+    if (!v) return
+    selectAll(v)
+    v.focus()
+  }
+
   // 格式化入口（右键菜单/命令栏共用）：非 mssql 引擎内部静默跳过（方言格式化器 P3 提供）
   const formatView = useMemo(() => makeFormatView(engineRef), [])
   const commentView = useMemo(() => makeCommentView(engineRef), [])
@@ -437,6 +445,7 @@ export function SqlEditor({ doc, engine = 'mssql', onChange, onSave, onSelection
               onClick: () => doCopy(menu.text),
             },
             { label: '粘贴', hint: 'Ctrl+V', onClick: doPaste },
+            { label: '全选', hint: 'Ctrl+A', onClick: doSelectAll },
             {
               label: '格式化代码', hint: 'Shift+Alt+F',
               title: '有选区时只格式化选区，否则格式化整篇',

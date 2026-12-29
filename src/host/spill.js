@@ -346,7 +346,9 @@ export async function xlsxToFile(tabId, runId, setIndex, outPath, filter) {
     if (!hit.length || overflow) return
     const room = XLSX_MAX_ROWS - written
     const take = Math.min(hit.length, room)
-    aoa.push(...hit.slice(0, take))
+    // 逐行追加：展开传参（push(...rows)）在单批行数超过 V8 参数栈上限时抛
+    // RangeError: Maximum call stack size exceeded（内存集整集一批、落盘集 1MB 块可含十几万窄行）。
+    for (let i = 0; i < take; i++) aoa.push(hit[i])
     written += take
     if (take < hit.length) overflow = true
   })

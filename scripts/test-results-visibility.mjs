@@ -1,11 +1,12 @@
 // 结果区显隐：自动重开只对内容有效——内容没了（重开面板后结果不恢复、切库清空）即收回，不再留一块
 // 「（尚无结果——执行查询后显示）」占位；用户手动点开的（命令栏按钮 / 快捷键）不收。
+// 内容按页签分槽：切页签各回各的结果/收回，别页签的内容与执行态都不替本页签撑开结果区。
 // 两层对账，全部走真实源码（esbuild 转 JSX → 桩 React 直调组件函数）：
 //   ① resultsPaneEmpty ↔ ResultsPane 真实渲染树：逐态断言「判空 ⟺ 树里出现占位文案」；
 //   ② WorkbenchPage 真实渲染（子组件不展开，只看宿主 data-hidden / 命令栏按钮 data-on）走查场景：
 //      重开恢复（含上次最大化、上次手动点开）、手动点开/收起（按钮 + 快捷键）、执行出结果、执行中不闪、
-//      ✕ 后再执行自动重开、切库清空、分析/计划出错、工具回显、AI 新建页签——
-//      每步核对「显示 ⟺ 开关位 ∧（有内容 ∨ 手动点开）」，且占位可见时必然是手动点开。
+//      ✕ 后再执行自动重开、切库清空、分析/计划出错、工具回显、AI 新建页签、双页签切换跟切换——
+//      每步核对「显示 ⟺ 开关位 ∧（本页签有内容 ∨ 手动点开）」，且占位可见时必然是手动点开。
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { createContext, runInContext } from 'node:vm'
@@ -253,6 +254,29 @@ const connect = async (app) => {
   await picker.props.onPick('1')
   await settle(app)
 }
+// ── 双页签场景（结果跟着页签切换）：tA 活动在前，tB 备用；开关位可分别种入 ──
+const mkTab = (id, title, extra = {}) => ({
+  id, title, filePath: null, dirty: false, text: 'select 1', profileId: null, database: null,
+  connected: false, databases: [], resultVisible: false, resultMax: false, resultManual: false, ...extra,
+})
+const seed2 = (client, aExtra = {}, bExtra = {}) => client.store.set(TABS_KEY, JSON.stringify({
+  tabs: [mkTab('tA', '查询 A', aExtra), mkTab('tB', '查询 B', bExtra)], activeId: 'tA', seq: 5,
+}))
+const open2 = async (client, aExtra = {}, bExtra = {}) => {
+  seed2(client, aExtra, bExtra)
+  const app = mount(client.WorkbenchPage, {})
+  await settle(app)
+  return app
+}
+const tabBtn = (tree, id) => one(tree, (n) => n.props?.['data-tab-id'] === id, `tab ${id}`)
+/** 活动页签槽里的结果首行首列：断言内容确实跟着页签走（mock 按页签 id 回数据） */
+const firstCell = (client, tree) => {
+  const pane = one(tree, (n) => n.type === client.ResultsPane, 'ResultsPane')
+  return pane.props.result?.sets?.[0]?.rows?.[0]?.[0]
+}
+const queryApiByTab = () => ({
+  query: async (tabId) => ({ sets: [{ columns: [{ name: 't' }], rows: [[String(tabId)]] }], messages: [], durationMs: 4 }),
+})
 const execButton = (tree) => one(tree, (n) => n.type === 'button' && n.props.className === 'dbw-icon exec', 'exec button')
 const dbPicker = (tree) => one(tree, (n) => n.type?.name === 'DbDropdown', 'DbDropdown')
 const queryApi = (sets = [SET]) => ({ query: async () => ({ sets, messages: [], durationMs: 4 }) })
@@ -401,6 +425,65 @@ const queryApi = (sets = [SET]) => ({ query: async () => ({ sets, messages: [], 
   assert.deepEqual([doc.activeId, doc.tabs.length], ['t9', 2])
   const created = doc.tabs.find((x) => x.id === 't9')
   assert.deepEqual([created.resultVisible, created.resultMax, created.resultManual], [false, false, false], '新页签三项开关位缺省全关')
+  app.unmount()
+}
+// S7 双页签各回各的结果：切到无结果的页签收回、切回原页签内容照旧；两页签都执行过后互不串台
+// （各显示各自的数据，而不是工作台级全局最后一份——回归：结果区不跟着页签切换）
+{
+  const client = await loadClient(queryApiByTab())
+  const app = await open2(client)
+  await connect(app)
+  await execButton(app.render()).props.onClick()
+  check(app, client, 'A 执行出结果', true)
+  assert.equal(firstCell(client, app.render()), 'tA', 'A 显示 A 的数据')
+  tabBtn(app.render(), 'tB').props.onClick()
+  check(app, client, '切到无结果页签收回', false)
+  tabBtn(app.render(), 'tA').props.onClick()
+  const back = check(app, client, '切回 A 显示', true)
+  assert.equal(firstCell(client, back.tree), 'tA', '切回内容不丢')
+  tabBtn(app.render(), 'tB').props.onClick()
+  await connect(app)
+  await execButton(app.render()).props.onClick()
+  const bres = check(app, client, 'B 执行出结果', true)
+  assert.equal(firstCell(client, bres.tree), 'tB', 'B 显示 B 自己的数据')
+  tabBtn(app.render(), 'tA').props.onClick()
+  const a = check(app, client, '切回 A', true)
+  assert.equal(firstCell(client, a.tree), 'tA', 'A 不被 B 的结果串台')
+  app.unmount()
+}
+// S8 重开残留开关位的页签（报修主场景）：上次会话 B 执行过（开关位 true 随页签落盘），重开后结果
+// 不恢复、结果区收回；此时在 A 执行出新结果，切到 B 不得把 A 的内容当 B 的显示而撑开结果区
+{
+  const client = await loadClient(queryApiByTab())
+  const app = await open2(client, {}, { resultVisible: true })
+  tabBtn(app.render(), 'tB').props.onClick()
+  check(app, client, '重开残留开关位页签收回', false)
+  tabBtn(app.render(), 'tA').props.onClick()
+  await connect(app)
+  await execButton(app.render()).props.onClick()
+  check(app, client, 'A 执行出结果', true)
+  tabBtn(app.render(), 'tB').props.onClick()
+  check(app, client, 'A 的结果不替残留开关位的 B 撑开结果区', false)
+  app.unmount()
+}
+// S9 执行归发起页签：A 执行中切到 B，B 不亮执行态、不借「执行中」撑开结果区（残留开关位也不行）；
+// 落地后切回 A 照常出结果（结果仍落发起页签的槽）
+{
+  let release
+  const client = await loadClient({
+    query: async (tabId) => await new Promise((r) => { release = () => r({ sets: [{ columns: [{ name: 't' }], rows: [[String(tabId)]] }], messages: [], durationMs: 4 }) }),
+  })
+  const app = await open2(client, {}, { resultVisible: true })
+  await connect(app)
+  const pending = execButton(app.render()).props.onClick()
+  await settle(app)
+  tabBtn(app.render(), 'tB').props.onClick()
+  check(app, client, '执行中切到残留开关位的 B：不亮执行态不撑开', false)
+  release()
+  await pending
+  tabBtn(app.render(), 'tA').props.onClick()
+  const done = check(app, client, '执行落地切回 A', true)
+  assert.equal(firstCell(client, done.tree), 'tA', '结果落回发起页签 A')
   app.unmount()
 }
 console.log('Results visibility: all checks passed')

@@ -13,6 +13,7 @@
 // 黑名单按方言实例化：追加词全部是"免分号连写可生效的第二语句写动词"。
 
 import { familyOf } from '../shared/engines.js'
+import { splitGoBatches } from '../shared/gobatch.js'
 
 const MSSQL_BLACKLIST = new Set([
   'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'TRUNCATE',
@@ -648,16 +649,10 @@ function checkTempScript(toks, d, label) {
   return { ok: true }
 }
 
-/** @returns {{ok: boolean, reason?: string}} */
-export function checkReadOnly(sql, dialect = 'mssql') {
-  const resolved = dialectOf(dialect)
-  if (!resolved) {
-    return { ok: false, reason: `未知数据库引擎「${dialect}」——只读闸失败关闭（fail-closed）。` }
-  }
-  const d = resolved
-  const label = String(dialect).toLowerCase() === 'mssql' ? '' : `（${familyOf(dialect)}）`
+/** 单批校验（原 checkReadOnly 语义逐字节保留）。 */
+function checkReadOnlyBatch(sql, d, label, dialect) {
   const toks = tokenize(sql, dialect)
-  if (toks.length === 0) return { ok: false, reason: '空语句（或只有注释）。' }
+  if (toks.length === 0) return { ok: true }   // 纯注释批：服务器不会执行任何语句
   const strict = checkStrictBatch(toks, d, label)
   if (strict.ok) return strict
   if (d.hashTempWrites) {
@@ -666,4 +661,28 @@ export function checkReadOnly(sql, dialect = 'mssql') {
     if (relaxed.blocked || relaxed.tempSeen) return { ok: false, reason: relaxed.reason }
   }
   return strict
+}
+
+/** @returns {{ok: boolean, reason?: string, batches?: number}} */
+export function checkReadOnly(sql, dialect = 'mssql') {
+  const resolved = dialectOf(dialect)
+  if (!resolved) {
+    return { ok: false, reason: `未知数据库引擎「${dialect}」——只读闸失败关闭（fail-closed）。` }
+  }
+  const d = resolved
+  const label = String(dialect).toLowerCase() === 'mssql' ? '' : `（${familyOf(dialect)}）`
+  // mssql：GO 是客户端批界（服务器不认），按 GO 切批逐段校验——每段仍按原口径单批判定，
+  // 于是 `SELECT … GO SELECT …` 能放行，而 `SELECT … GO DELETE …` 在第二段被拒。
+  const batches = d === DIALECTS.mssql ? splitGoBatches(sql) : [{ text: String(sql ?? ''), line: 1 }]
+  if (!batches.length) return { ok: false, reason: '空语句（或只有注释）。' }
+  const multi = batches.length > 1
+  for (let i = 0; i < batches.length; i++) {
+    const b = batches[i]
+    const r = checkReadOnlyBatch(b.text, d, label, dialect)
+    if (r.ok) continue
+    return multi
+      ? { ok: false, reason: `第 ${i + 1} 批（原文第 ${b.line} 行）：${r.reason}`, batchLine: b.line }
+      : r
+  }
+  return multi ? { ok: true, batches: batches.length } : { ok: true }
 }

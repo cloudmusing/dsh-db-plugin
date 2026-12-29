@@ -247,6 +247,12 @@ console.log('■ gate 等价性')
     ['SELECT a W', 8, 'SELECT 列表'],
     ['UPDATE t SET a = 1 W', 19, 'UPDATE SET（树委托 B）'],
     ['SELECT CASE WHEN x = 1 THEN a W', 32, 'CASE 区（树委托 B）'],
+    // CASE 打字态（CaseExpr 被 ⚠ 顶替）：树门必须与 B 同口径给 CASE_START/CASE_EXPR，
+    // 否则漏到外围 WHERE 门把 WHEN 滤掉（用户实录：`AND CASE WH` 零候选）
+    ['SELECT a FROM t WHERE x = 1 AND CASE W', 38, 'CASE 后无 WHEN（等 WHEN）'],
+    ['SELECT a FROM t WHERE x = 1 AND CASE WHEN W', 43, 'CASE WHEN 后'],
+    ['SELECT a FROM t WHERE x = 1 AND CASE WHEN y = 1 THEN 1 W', 56, 'CASE THEN 后'],
+    ['SELECT a FROM t WHERE x = 1 AND CASE WHEN y = 1 THEN 1 ELSE 2 END W', 67, 'CASE 闭合后（谓词尾）'],
     ['SELECT a FROM t; SELECT b W', 25, '分号后新句（树委托 B）'],
     ['SELECT a FROM t ORDER BY a DESC, 2 W', 35, 'ORDER BY 多列'],
   ]

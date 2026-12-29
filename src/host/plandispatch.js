@@ -3,6 +3,7 @@
 
 import { familyOf } from '../shared/engines.js'
 import { tokenize } from './gate.js'
+import { splitGoBatches } from '../shared/gobatch.js'
 import * as mysql from './drivers/mysql/plan.js'
 import * as postgres from './drivers/postgres/plan.js'
 import * as sqlite from './drivers/sqlite/plan.js'
@@ -57,6 +58,20 @@ export async function validatePlanSql(entry, sql, { timeoutMs } = {}) {
   })
 }
 
+/** 批内行号 → 入参文本行号（delta = 批起始行 - 1）；allErrors 一并平移，同一对象只处理一次。 */
+function shiftAnalysisLines(error, delta) {
+  if (!delta || !error || typeof error !== 'object') return
+  const seen = new Set()
+  const shift = (item) => {
+    if (!item || typeof item !== 'object' || seen.has(item)) return
+    seen.add(item)
+    const n = Number(item.lineNumber)
+    if (Number.isFinite(n) && n > 0) item.lineNumber = n + delta
+  }
+  shift(error)
+  if (Array.isArray(error.allErrors)) for (const e of error.allErrors) shift(e)
+}
+
 function assertMssqlAnalysisSafe(sql) {
   const tokens = tokenize(sql, 'mssql')
   for (let i = 0; i < tokens.length - 1; i++) {
@@ -89,6 +104,10 @@ export async function analyzeSql(entry, sql, mode = 'syntax', timeoutMs = 30_000
   const setting = compile ? 'NOEXEC' : 'PARSEONLY'
   const timeout = Math.min(600_000, Math.max(3_000, Number(timeoutMs) || 30_000))
   const started = Date.now()
+  // GO 是客户端批界：分析也必须按批发给服务器（否则含 GO 的脚本分析永远报 Msg 102），
+  // 且逐批才看得到与执行一致的“模块 DDL 是批首语句 / 会话 SET 生效”语义。
+  const batches = splitGoBatches(text)
+  if (!batches.length) throw new Error('空语句。')
   return entry.runExclusive(async () => {
     const req = await entry.request(timeout)
     req.stream = true
@@ -101,6 +120,7 @@ export async function analyzeSql(entry, sql, mode = 'syntax', timeoutMs = 30_000
     let resetError = null
     let resetFailed = false
     let resetting = false
+    let failedLine = 1
     req.on('error', (err) => {
       if (resetting) resetError = err
       if (!firstError) firstError = err
@@ -108,8 +128,11 @@ export async function analyzeSql(entry, sql, mode = 'syntax', timeoutMs = 30_000
     try {
       await req.batch(`SET ${setting} ON`)
       if (firstError) throw firstError
-      await req.batch(text)
-      if (firstError) throw firstError
+      for (const b of batches) {
+        failedLine = b.line
+        await req.batch(b.text)
+        if (firstError) throw firstError
+      }
     } catch (e) {
       firstError = firstError ?? e
     } finally {
@@ -131,7 +154,11 @@ export async function analyzeSql(entry, sql, mode = 'syntax', timeoutMs = 30_000
         }
       }
     }
-    if (firstError) throw firstError
+    if (firstError) {
+      // 批内行号 → 入参文本行号（工具/面板再叠加选区起始行）
+      shiftAnalysisLines(firstError, failedLine - 1)
+      throw firstError
+    }
     return { ok: true, requestedMode, mode: requestedMode, compile, durationMs: Date.now() - started }
   })
 }

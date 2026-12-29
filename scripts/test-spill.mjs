@@ -133,6 +133,43 @@ if (xrows2[0][0] !== 'n' || xrows2[1][0] !== '0' || xrows2[9][0] !== '8') throw 
 console.log(`⑦b XLSX(落盘): rows=${xr2.rows}/${xr2.totalRows} 回读前段 ✓`)
 await rm(xlsxPath, { force: true })
 
+// ⑦b2 XLSX 超大单批回归（旧实现 aoa.push(...rows) 展开传参 → RangeError: Maximum call stack size exceeded）
+// 内存集：整集一批（15 万行）送入 aoa，超过 V8 参数栈上限。
+const memXlsxTab = 'test-xlsx-mem'
+const MEM_ROWS = 150_000
+const runXmem = new RunSpill(memXlsxTab)
+const wXmem = runXmem.addSet([{ name: 'v', type: 'int' }], ['v'])
+for (let i = 0; i < MEM_ROWS; i++) wXmem.addRow([i % 10], 1)
+const sxm = (await runXmem.finish())[0]
+if (sxm.spilled) throw new Error(`XLSX 内存路径回归集不应落盘: spilled=${sxm.spilled}`)
+const xm = await xlsxToFile(memXlsxTab, runXmem.runId, 0, xlsxPath)
+if (xm.rows !== MEM_ROWS || xm.truncated) throw new Error(`XLSX(内存·大单批) 行数错: ${JSON.stringify(xm)}`)
+const wbm = XLSX.readFile(xlsxPath)
+const xrowsm = XLSX.utils.sheet_to_json(wbm.Sheets[wbm.SheetNames[0]], { header: 1 })
+if (xrowsm.length !== MEM_ROWS + 1 || xrowsm[1][0] !== 0 || xrowsm[MEM_ROWS][0] !== (MEM_ROWS - 1) % 10) {
+  throw new Error(`XLSX(内存·大单批) 内容错: len=${xrowsm.length}`)
+}
+await rm(xlsxPath, { force: true })
+console.log(`⑦b2 XLSX(内存·大单批): rows=${xm.rows}/${xm.totalRows} 150k 行回读 ✓`)
+
+// 落盘集：1MB 块可含 26 万极窄行（'[0]\n' 4B），整块一批同样超过参数栈上限。
+const diskXlsxTab = 'test-xlsx-disk'
+const DISK_ROWS = 520_000
+const runXdisk = new RunSpill(diskXlsxTab)
+const wXdisk = runXdisk.addSet([{ name: 'v', type: 'int' }], ['v'])
+for (let i = 0; i < DISK_ROWS; i++) wXdisk.addRow([0], 0)
+const sxd = (await runXdisk.finish())[0]
+if (!sxd.spilled) throw new Error('XLSX 落盘路径回归集应落盘')
+const xd = await xlsxToFile(diskXlsxTab, runXdisk.runId, 0, xlsxPath)
+if (xd.rows !== DISK_ROWS || xd.truncated) throw new Error(`XLSX(落盘·窄行大块) 行数错: ${JSON.stringify(xd)}`)
+const wbd = XLSX.readFile(xlsxPath, { sheetRows: 5 })
+const xrowsd = XLSX.utils.sheet_to_json(wbd.Sheets[wbd.SheetNames[0]], { header: 1 })
+if (xrowsd.length !== 5 || xrowsd[0][0] !== 'v' || xrowsd[1][0] !== 0 || xrowsd[4][0] !== 0) {
+  throw new Error(`XLSX(落盘·窄行大块) 前段错: ${JSON.stringify(xrowsd)}`)
+}
+await rm(xlsxPath, { force: true })
+console.log(`⑦b2 XLSX(落盘·窄行大块): rows=${xd.rows}/${xd.totalRows} 前段回读 ✓`)
+
 // ⑦c 筛选导出：只写筛后行（面板当前筛选口径；内存/落盘两路径同源谓词）
 const fCsv = await csvToFile(tabId, run3.runId, 0, csvPath, { columns: [{ ci: 0, values: ['10', '11'] }] })
 if (fCsv.rows !== 2 || fCsv.totalRows !== 2 || !fCsv.filtered) throw new Error('筛选 CSV(内存) 行数错: ' + JSON.stringify(fCsv))

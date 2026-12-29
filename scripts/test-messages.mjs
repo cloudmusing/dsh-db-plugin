@@ -60,10 +60,12 @@ const req = new EventEmitter()
 const mkErr = (message, number, lineNumber) => Object.assign(new Error(message), {
   number, class: 15, state: 1, lineNumber,
 })
-req.query = async () => {
+const replay = async () => {
   req.emit('error', mkErr('first', 102, 2))
   req.emit('error', mkErr('second', 319, 3))
 }
+req.query = replay
+req.batch = replay   // mssql 执行走 execSqlBatch（GO 分批后同口径）
 let thrown = null
 try {
   await streamToRun({ request: async () => req }, `__msg_test_${process.pid}`, 'select 1', 1000)
@@ -76,3 +78,4 @@ assert.equal(thrown.allErrors[1].number, 319)
 assert.equal(thrown.allErrors[1].lineNumber, 3)
 
 console.log('test-messages: ok')
+

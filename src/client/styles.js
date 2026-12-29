@@ -71,9 +71,12 @@ export const stylesheet = `
 .dbw-tab-conn[data-on='1']{display:inline}
 .dbw-tab-x{margin-left:2px;color:var(--dbw-text3);border-radius:3px;padding:0 3px;line-height:1}
 .dbw-tab-x:hover{background:var(--dbw-listhover);color:var(--dbw-danger)}
-.dbw-addtab{flex:none;width:26px;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--dbw-text2);font-size:15px;cursor:pointer;height:100%}
+/* 新建查询：就地跟在末页签后面；页签铺满时 sticky 钉在滚动区右缘（「全部页签」▾ 左侧），
+   不随页签滚走。背景取条带色，遮挡从下面滚过的页签；右分隔线交给它自己，末页签不再画右框。 */
+.dbw-addtab{position:sticky;right:0;z-index:1;flex:none;width:26px;display:flex;align-items:center;justify-content:center;background:var(--dbw-strip);border:none;border-left:1px solid var(--dbw-tabsep);color:var(--dbw-text2);font-size:15px;cursor:pointer;height:100%}
+.dbw-tabstrip-scroll>.dbw-tab:nth-last-child(2){border-right:none}
 .dbw-addtab svg{width:15px;height:15px;display:block}
-.dbw-addtab:hover{background:var(--dbw-tabhover);border-radius:5px}
+.dbw-addtab:hover{background:var(--dbw-tabhover)}
 .dbw-tablist{flex:none;width:24px;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--dbw-text2);cursor:pointer;height:100%;padding:0}
 .dbw-tablist svg{width:14px;height:14px;display:block}
 .dbw-tablist:hover{background:var(--dbw-tabhover);border-radius:5px}

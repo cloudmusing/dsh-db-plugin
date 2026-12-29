@@ -4,6 +4,12 @@
 // onError）；本层只做限额/截断/落盘。mssql 兼容回落：无 impl 的裸 entry（测试假件）直接走
 // drivers/mssql 的 tedious 事件装配（wireTediousStream——与 mssql impl.stream 同一函数，无双份）。
 //
+// mssql 族的 GO 分批在这里收口（2026-12-03）：GO 是客户端工具的批分隔符，服务器不认——
+// 原样发送就是 Msg 102。整篇/选区按 GO 切批后，**每批单独一个 execSqlBatch 请求**（同一
+// 连接、同一 runExclusive、同一 RunSpill）：这样模块 DDL 是批首语句（Msg 111 不再触发），
+// 会话级 SET（QUOTED_IDENTIFIER / ANSI_NULLS…）对后续批真正生效（sp_executesql 作用域会吃掉
+// 它们，见 plan.js 的同一实证）。首错即停（SSMS 口径），错误行号按批起始行回填成原文行号。
+//
 // 缘起：缓冲模式下 mssql 驱动把整个结果集拉进宿主内存（recordsets），37.8 万行 × 多列的
 // 结果在「驱动缓冲 → 网格转换 → JSON 序列化」三处产生全量拷贝，宿主进程直接 OOM 崩溃。
 // 流式逐行消费后宿主内存与结果集总行数无关，只与 keepRows / charsBudget 相关。
@@ -11,6 +17,8 @@
 import { clip } from './grid.js'
 import { RunSpill } from './spill.js'
 import { wireTediousStream } from './drivers/mssql/connection.js'
+import { familyOf } from '../shared/engines.js'
+import { splitGoBatches } from '../shared/gobatch.js'
 
 const MAX_SETS = 20            // 保留的结果集上限（超出整集丢弃，与快照口径一致）
 const DEFAULT_MAX_CELL = 2000  // 单元格截断（同原 toGrid 预览口径）
@@ -19,6 +27,29 @@ const DEFAULT_MAX_CELL = 2000  // 单元格截断（同原 toGrid 预览口径�
 function runStream(entry, sql, opts, hooks) {
   if (entry.impl?.stream) return entry.impl.stream(entry, sql, opts, hooks)
   return wireTediousStream(entry, sql, opts, hooks)
+}
+
+/** 执行单元：mssql 族按 GO 切批（服务器不认 GO）；其余引擎原样单批。 */
+function executionBatches(entry, sql) {
+  const text = String(sql ?? '')
+  if (familyOf(entry) !== 'mssql') return [{ text, line: 1 }]
+  return splitGoBatches(text)
+}
+
+/** 批内行号 → 原文行号（delta = 批起始行 - 1）；同一个错误对象只平移一次。 */
+function shiftErrorLines(errors, delta) {
+  if (!delta) return
+  const seen = new Set()
+  const shift = (item) => {
+    if (!item || typeof item !== 'object' || seen.has(item)) return
+    seen.add(item)
+    const n = Number(item.lineNumber)
+    if (Number.isFinite(n) && n > 0) item.lineNumber = n + delta
+  }
+  for (const e of errors) {
+    shift(e)
+    if (Array.isArray(e?.allErrors)) for (const inner of e.allErrors) shift(inner)
+  }
 }
 
 /**
@@ -84,6 +115,7 @@ export async function streamCapped(entry, sql, timeoutMs, opts = {}) {
  * 返回 { runId, sets:[{columns, rows(内联首屏≤500|小结果全量), totalRows(精确),
  *  spilled, truncated, diskRows, runId}], rowsAffected }。调用方须在 entry.runExclusive 内执行。
  * opts：maxSets 结果集上限（默认 50；超出整集丢弃）。
+ * mssql 族按 GO 切批逐批执行（同一 run/同一连接），首错即停、行号回填原文行号。
  */
 export async function streamToRun(entry, tabId, sql, timeoutMs, opts = {}) {
   const maxSets = opts.maxSets ?? 50
@@ -113,16 +145,37 @@ export async function streamToRun(entry, tabId, sql, timeoutMs, opts = {}) {
     onError(err) { if (errors.length < 20) errors.push(err) },
   }
 
+  const batches = executionBatches(entry, sql)
+  const batchApi = familyOf(entry) === 'mssql'   // execSqlBatch：会话级 SET 只有它认
+  const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0)
+
   let streamErr = null
-  try {
-    await runStream(entry, sql, { timeoutMs }, hooks)
-  } catch (e) {
-    streamErr = e   // 停止早于执行（ECANCEL/ER_QUERY_INTERRUPTED 等）：清理落盘再抛
+  let failedLine = 1
+  let failedIndex = 1
+  for (let i = 0; i < batches.length; i++) {
+    const b = batches[i]
+    // 总预算跨批复用：多批时按剩余时间给每批（单批口径与原来完全一致）
+    const budget = batches.length > 1 ? Math.max(3_000, deadline - Date.now()) : timeoutMs
+    try {
+      await runStream(entry, b.text, { timeoutMs: budget, batch: batchApi }, hooks)
+    } catch (e) {
+      streamErr = e   // 停止早于执行（ECANCEL/ER_QUERY_INTERRUPTED 等）：清理落盘再抛
+    }
+    // 驱动未抛但已报错（个别引擎只走 onError）同样按首错停——SSMS 口径不再发后续批
+    if (!streamErr && errors.length) streamErr = errors[0]
+    if (streamErr) { failedLine = b.line; failedIndex = i + 1; break }
   }
+
   if (streamErr) {
     await run.discard().catch(() => {})
     // 批内多错全量保留（面板按 Msg 逐条回显——vscode-mssql 口径）；共享层收集在 hooks 里
     if (errors.length > 1) streamErr.allErrors = errors
+    // 行号：批内 1 基 → 原文 1 基（面板/工具再叠加选区起始行）
+    shiftErrorLines([streamErr, ...errors], failedLine - 1)
+    if (batches.length > 1) {
+      streamErr.batchIndex = failedIndex
+      streamErr.batchStartLine = failedLine
+    }
     throw streamErr
   }
   const sets = await run.finish()
